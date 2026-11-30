@@ -1,47 +1,55 @@
-﻿using Core.Domain;
-using Core.Dto;
+﻿using Core;
+using Core.Abstractions;
+using Core.Services;
+using Core.Storage;
 using System.Text;
 
 Console.OutputEncoding = Encoding.UTF8;
 
+bool useFile = args.Contains("--file");
+string dataPath = Path.Combine(AppContext.BaseDirectory, "data", "orders.json");
+
+IOrderStore store = useFile
+    ? new FileOrderStore(dataPath)
+    : new InMemoryOrderStore(SampleData.Orders());
+
+var service = new OrderService(store);
+
+Console.WriteLine($"Сховище: {store.GetType().Name}");
+if (useFile)
+    Console.WriteLine($"Файл: {dataPath}");
+Console.WriteLine($"Замовлень на старті: {service.All().Count}");
+Console.WriteLine();
+
 Console.WriteLine("=== Сценарій 1: успіх ===");
-Order order = Order.Create("O-001", "C-001");
-order.AddLine("P-001", "Ноутбук Lenovo IdeaPad", 24999.99m, 1);
-order.AddLine("P-002", "Миша бездротова Logitech", 499.50m, 2);
-Console.WriteLine(order);
-order.Confirm();
-Console.WriteLine(order);
+var created = service.CreateOrder("C-100");
+service.AddLine(created.Id, "P-001", "Ноутбук Lenovo IdeaPad", 24999.99m, 1);
+service.AddLine(created.Id, "P-002", "Миша бездротова Logitech", 499.50m, 2);
+service.Confirm(created.Id);
+
+Console.WriteLine("Усі замовлення:");
+foreach (var o in service.All())
+    Console.WriteLine($"  {o}");
+
+var found = service.Find(created.Id);
+Console.WriteLine();
+Console.WriteLine($"Пошук за id={created.Id}: {(found is null ? "не знайдено" : found.ToString())}");
+if (found is not null)
+    foreach (var line in found.Lines)
+        Console.WriteLine($"    {line.Name}: {line.Quantity} x {line.Price:F2} = {line.Total:F2}");
 Console.WriteLine();
 
-Console.WriteLine("=== Сценарій 2: порушення інваріантів ===");
-Order draft = Order.Create("O-002", "C-001");
-
-TryDo("рядок до підтвердженого замовлення", () => order.AddLine("P-003", "Клавіатура", 1899m, 1));
-TryDo("повторне підтвердження", () => order.Confirm());
-TryDo("підтвердження порожнього замовлення", () => draft.Confirm());
-TryDo("нульова кількість у рядку", () => draft.AddLine("P-003", "Клавіатура", 1899m, 0));
-TryDo("від'ємна ціна", () => draft.AddLine("P-003", "Клавіатура", -5m, 1));
-TryDo("порожній клієнт", () => Order.Create("O-003", " "));
-Console.WriteLine();
-
-Console.WriteLine("=== Стан після відмов (має бути без змін) ===");
-Console.WriteLine(order);
-Console.WriteLine(draft);
-Console.WriteLine();
-
-Console.WriteLine("=== Мапінг ToDto / FromDto ===");
-OrderDto dto = order.ToDto();
-Order restored = Order.FromDto(dto);
-Console.WriteLine(restored);
-OrderDto broken = dto with { Lines = [new OrderLineDto("P-001", "Товар", 10m, -1)] };
-TryDo("FromDto з пошкодженими даними", () => Order.FromDto(broken));
+Console.WriteLine("=== Сценарій 2: відмови ===");
+TryDo("дубль id у сховищі", () => store.Add(created));
+TryDo("замовлення з неіснуючим id", () => service.Confirm("немає-такого"));
+TryDo("рядок до підтвердженого замовлення", () => service.AddLine(created.Id, "P-003", "Клавіатура", 1899m, 1));
 
 static void TryDo(string title, Action action)
 {
     try
     {
         action();
-        Console.WriteLine($"  {title}: виняток НЕ спрацював — інваріант відсутній!");
+        Console.WriteLine($"  {title}: виняток НЕ спрацював!");
     }
     catch (Exception ex)
     {

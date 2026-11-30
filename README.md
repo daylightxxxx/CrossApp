@@ -8,8 +8,9 @@
 
     dotnet build
     dotnet run --project src/Cli
+    dotnet run --project src/Cli -- --file
 
-Cli демонструє два сценарії: успішну роботу із замовленням і спроби порушити інваріанти.
+Без `--file` замовлення зберігаються в пам'яті (при виході зникають). З `--file` вони записуються у файл `data/orders.json` поруч зі збіркою, і наступний запуск бачить попередні записи.
 
 ## Середовище
 
@@ -31,6 +32,14 @@ Cli демонструє два сценарії: успішну роботу і
 8. Підтверджене замовлення не можна підтвердити повторно (`InvalidOperationException`, `Order.Confirm`).
 
 `Order.FromDto` відновлює замовлення через `Create`, `AddLine` і `Confirm`, тому проходить ті самі перевірки.
+
+## Сервісний шар
+
+- Інтерфейс сховища: `IOrderStore` (`List`, `GetById`, `Add`, `Update`, `Remove`)
+- Реалізації: `InMemoryOrderStore` (словник у пам'яті) і `FileOrderStore` (JSON-файл, на диск іде `OrderDto`)
+- Сервіс: `OrderService` (`CreateOrder`, `AddLine`, `Confirm`), залежить лише від `IOrderStore`
+- Схема залежностей: Cli → OrderService → IOrderStore → InMemoryOrderStore | FileOrderStore
+- Конкретна реалізація обирається вручну в `Program.cs` (composition root), контейнер DI не використовується.
 
 ## Публікація
 
